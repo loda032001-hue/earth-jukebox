@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     supabase_service_role_key: str = ""
 
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:5500"
+    frontend_url: str = "http://127.0.0.1:5500"
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -12,13 +12,13 @@ router = APIRouter(prefix="/geo", tags=["geography"])
 
 
 @router.get("/sounds", response_model=list[NaturalSound])
-async def geo_sounds() -> list[NaturalSound]:
+def geo_sounds() -> list[NaturalSound]:
     """Sonidos con coordenadas verificables (para el mapa)."""
     return geolocated_sounds()
 
 
 @router.get("/search", response_model=GeoSearchResponse)
-async def geo_search(
+def geo_search(
     lat: float = Query(...),
     lon: float = Query(...),
     radius_km: float = Query(default=100.0, gt=0),
@@ -40,7 +40,7 @@ async def geo_search(
 
 
 @router.get("/regions/{region_name}", response_model=dict)
-async def region_info(region_name: str) -> dict:
+def region_info(region_name: str) -> dict:
     """Información básica de una región y sus grabaciones."""
     items = [s for s in list_sounds() if (s.region or "").lower() == region_name.lower()]
     return {

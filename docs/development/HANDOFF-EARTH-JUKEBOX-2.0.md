@@ -1,5 +1,7 @@
 # HANDOFF — Earth Jukebox 2.0
 
+> **Documento histórico.** Resume el cierre de la iteración del 2026-11-07. No debe utilizarse como indicador de disponibilidad actual. Consulta `project-status.md` para el estado verificado más reciente.
+
 ## Descripción general
 Earth Jukebox es una plataforma web que conecta ciencia, naturaleza y música mediante experiencias sonoras interactivas. Permite explorar grabaciones reales de la Tierra, consultar su contexto científico y transformar datos científicos en composiciones musicales.
 

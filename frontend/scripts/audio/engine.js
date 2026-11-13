@@ -136,23 +136,45 @@ export class AudioEngine {
     return this.analyser;
   }
 
-  saveComposition(name) {
-    const state = {
+  getCompositionState(name) {
+    return {
       name,
       masterVolume: this.masterVolume,
       layers: Array.from(this.layers.values()).map((l) => ({
         id: l.id,
         enabled: l.enabled,
         volume: l.volume,
+        baseFreq: l.baseFreq,
       })),
     };
-    const all = JSON.parse(localStorage.getItem("ej-compositions") || "[]");
+  }
+
+  saveComposition(name) {
+    const state = this.getCompositionState(name);
+    const all = this.loadCompositions();
     all.push(state);
     localStorage.setItem("ej-compositions", JSON.stringify(all));
     return state;
   }
 
   loadCompositions() {
-    return JSON.parse(localStorage.getItem("ej-compositions") || "[]");
+    try {
+      const compositions = JSON.parse(localStorage.getItem("ej-compositions") || "[]");
+      return Array.isArray(compositions) ? compositions : [];
+    } catch {
+      return [];
+    }
+  }
+
+  applyComposition(state) {
+    if (!state || !Array.isArray(state.layers)) return false;
+    if (Number.isFinite(state.masterVolume)) this.setMasterVolume(state.masterVolume);
+    state.layers.forEach((savedLayer) => {
+      if (!this.layers.has(savedLayer.id)) return;
+      if (typeof savedLayer.enabled === "boolean") this.setLayerEnabled(savedLayer.id, savedLayer.enabled);
+      if (Number.isFinite(savedLayer.volume)) this.setLayerVolume(savedLayer.id, savedLayer.volume);
+      if (Number.isFinite(savedLayer.baseFreq)) this.setLayerBaseFreq(savedLayer.id, savedLayer.baseFreq);
+    });
+    return true;
   }
 }

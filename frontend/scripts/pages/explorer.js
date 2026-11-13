@@ -20,16 +20,39 @@ async function fetchJSON(path) {
 function renderMarker(s) {
   if (s.latitude == null || s.longitude == null) return;
   const marker = L.marker([s.latitude, s.longitude]);
-  marker.bindPopup(`
-    <strong>${escapeHtml(s.name)}</strong><br/>
-    ${escapeHtml(s.description || "")}<br/>
-    <em>${escapeHtml(s.category)}</em><br/>
-    Autor: ${escapeHtml(s.author || "—")}<br/>
-    Licencia: ${escapeHtml(s.license || "—")}<br/>
-    Precisión: ${escapeHtml(s.location_precision || "—")}<br/>
-    ${s.audio_url ? `<audio controls src="${s.audio_url}" style="width:220px"></audio>` : ""}
-    <br/><button class="btn btn-secondary sonify-btn" data-lat="${s.latitude}" data-lon="${s.longitude}">Sonificar esta ubicación</button>
-  `);
+  const popup = document.createElement("div");
+  const title = document.createElement("strong");
+  title.textContent = s.name;
+  popup.appendChild(title);
+
+  const details = document.createElement("p");
+  details.textContent = `${s.description || ""}\n${s.category}\nAutor: ${s.author || "—"}\nLicencia: ${s.license || "—"}\nPrecisión: ${s.location_precision || "—"}`;
+  details.style.whiteSpace = "pre-line";
+  popup.appendChild(details);
+
+  if (s.audio_url) {
+    try {
+      const audioUrl = new URL(s.audio_url);
+      if (["http:", "https:"].includes(audioUrl.protocol)) {
+        const audio = document.createElement("audio");
+        audio.controls = true;
+        audio.src = audioUrl.href;
+        audio.style.width = "220px";
+        popup.appendChild(audio);
+      }
+    } catch {
+      console.warn("URL de audio inválida", s.audio_url);
+    }
+  }
+
+  const button = document.createElement("button");
+  button.className = "btn btn-secondary sonify-btn";
+  button.dataset.lat = String(s.latitude);
+  button.dataset.lon = String(s.longitude);
+  button.textContent = "Sonificar esta ubicación";
+  popup.appendChild(button);
+
+  marker.bindPopup(popup);
   markersLayer.addLayer(marker);
 }
 

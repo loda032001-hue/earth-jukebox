@@ -1,63 +1,66 @@
 """Favoritos persistentes (Supabase)."""
 
-from fastapi import APIRouter, HTTPException, Query
+from typing import Annotated
+from uuid import UUID
 
-from app.core.supabase import get_supabase_client, get_service_client
+from fastapi import APIRouter, Depends, HTTPException
+
+from app.core.auth import AuthContext, require_auth
+from app.schemas.user_data import FavoriteCreate
 
 router = APIRouter(prefix="/favorites", tags=["favorites"])
 
 
-def _user_id(token: str) -> str:
-    client = get_supabase_client()
-    if client is None:
-        raise HTTPException(status_code=503, detail="Supabase no configurado")
-    try:
-        user = client.auth.get_user(token)
-    except Exception as exc:
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
-    if not user or not user.user:
-        raise HTTPException(status_code=401, detail="Token inválido")
-    return user.user.id
-
-
 @router.get("")
-async def list_favorites(token: str = Query(...)) -> list[dict]:
-    uid = _user_id(token)
-    svc = get_service_client()
-    if svc is None:
-        raise HTTPException(status_code=503, detail="Supabase no configurado")
+async def list_favorites(auth: Annotated[AuthContext, Depends(require_auth)]) -> list[dict]:
     try:
-        res = svc.table("favorites").select("*").eq("user_id", uid).execute()
+        res = (
+            auth.client.table("favorites")
+            .select("id,sound_id,created_at,natural_sounds(*,sound_categories(slug))")
+            .eq("user_id", auth.user_id)
+            .order("created_at", desc=True)
+            .execute()
+        )
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    return res.data or []
+        raise HTTPException(status_code=502, detail="No se pudieron consultar los favoritos") from exc
+    favorites = []
+    for row in res.data or []:
+        favorite = dict(row)
+        sound = favorite.pop("natural_sounds", None)
+        if sound:
+            category = sound.pop("sound_categories", None) or {}
+            sound["category"] = category.get("slug", "other")
+        favorite["sound"] = sound
+        favorites.append(favorite)
+    return favorites
 
 
 @router.post("")
-async def add_favorite(payload: dict) -> dict:
-    token = payload.get("token")
-    sound_id = payload.get("sound_id")
-    if not token or not sound_id:
-        raise HTTPException(status_code=400, detail="token y sound_id requeridos")
-    uid = _user_id(token)
-    svc = get_service_client()
-    if svc is None:
-        raise HTTPException(status_code=503, detail="Supabase no configurado")
+async def add_favorite(
+    payload: FavoriteCreate,
+    auth: Annotated[AuthContext, Depends(require_auth)],
+) -> dict:
     try:
-        res = svc.table("favorites").insert({"user_id": uid, "sound_id": sound_id}).execute()
+        res = auth.client.table("favorites").insert(
+            {"user_id": auth.user_id, "sound_id": str(payload.sound_id)}
+        ).execute()
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        code = getattr(exc, "code", None)
+        if code == "23505":
+            raise HTTPException(status_code=409, detail="El sonido ya está en favoritos") from exc
+        if code == "23503":
+            raise HTTPException(status_code=404, detail="Sonido no encontrado") from exc
+        raise HTTPException(status_code=502, detail="No se pudo guardar el favorito") from exc
     return {"ok": True, "data": res.data}
 
 
 @router.delete("/{sound_id}")
-async def remove_favorite(sound_id: str, token: str = Query(...)) -> dict:
-    uid = _user_id(token)
-    svc = get_service_client()
-    if svc is None:
-        raise HTTPException(status_code=503, detail="Supabase no configurado")
+async def remove_favorite(
+    sound_id: UUID,
+    auth: Annotated[AuthContext, Depends(require_auth)],
+) -> dict:
     try:
-        svc.table("favorites").delete().eq("user_id", uid).eq("sound_id", sound_id).execute()
+        auth.client.table("favorites").delete().eq("user_id", auth.user_id).eq("sound_id", str(sound_id)).execute()
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=502, detail="No se pudo eliminar el favorito") from exc
     return {"ok": True}

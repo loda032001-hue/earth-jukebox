@@ -1,4 +1,5 @@
-const API_BASE = window.EJ_API_BASE || "http://127.0.0.1:8000";
+import { apiFetch, apiJSON, hasSession } from "../api/client.js";
+
 const listEl = document.getElementById("sounds-list");
 const emptyEl = document.getElementById("sounds-empty");
 const catSelect = document.getElementById("category-filter");
@@ -12,11 +13,10 @@ let currentOffset = 0;
 const PAGE_SIZE = 12;
 let currentCategory = "";
 let currentQuery = "";
+const favoriteIds = new Set();
 
 async function fetchJSON(path) {
-  const res = await fetch(`${API_BASE}${path}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return apiJSON(path);
 }
 
 function renderCategories(cats) {
@@ -41,8 +41,57 @@ function appendSounds(items) {
       <button class="btn btn-secondary play-btn" data-id="${s.id}">Reproducir</button>
     `;
     card.querySelector(".play-btn").addEventListener("click", () => playSound(s));
+    const favoriteButton = document.createElement("button");
+    favoriteButton.className = "btn btn-secondary favorite-btn";
+    favoriteButton.dataset.soundId = s.id;
+    updateFavoriteButton(favoriteButton, favoriteIds.has(s.id));
+    favoriteButton.addEventListener("click", () => toggleFavorite(s.id, favoriteButton));
+    card.appendChild(favoriteButton);
     listEl.appendChild(card);
   });
+}
+
+function updateFavoriteButton(button, isFavorite) {
+  button.textContent = isFavorite ? "Quitar de favoritos" : "Añadir a favoritos";
+  button.setAttribute("aria-pressed", String(isFavorite));
+}
+
+async function toggleFavorite(soundId, button) {
+  if (!hasSession()) {
+    alert("Inicia sesión para guardar favoritos.");
+    return;
+  }
+  const removing = favoriteIds.has(soundId);
+  button.disabled = true;
+  try {
+    const response = await apiFetch(`/api/favorites${removing ? `/${soundId}` : ""}`, {
+      method: removing ? "DELETE" : "POST",
+      headers: {
+        ...(removing ? {} : { "Content-Type": "application/json" }),
+      },
+      body: removing ? undefined : JSON.stringify({ sound_id: soundId }),
+    }, true);
+    if (!response.ok && response.status !== 409) throw new Error(`HTTP ${response.status}`);
+    if (removing) favoriteIds.delete(soundId);
+    else favoriteIds.add(soundId);
+    updateFavoriteButton(button, !removing);
+  } catch (error) {
+    alert(`No se pudo actualizar el favorito: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function loadFavoriteIds() {
+  if (!hasSession()) return;
+  try {
+    const response = await apiFetch("/api/favorites", {}, true);
+    if (!response.ok) return;
+    const favorites = await response.json();
+    favorites.forEach((favorite) => favoriteIds.add(favorite.sound_id));
+  } catch (error) {
+    console.warn("No se pudieron precargar los favoritos", error);
+  }
 }
 
 function playSound(s) {
@@ -100,6 +149,7 @@ applyBtn.addEventListener("click", () => {
 loadMoreBtn.addEventListener("click", () => load(false));
 
 async function init() {
+  await loadFavoriteIds();
   try {
     const cats = await fetchJSON("/api/sounds/categories");
     renderCategories(cats);

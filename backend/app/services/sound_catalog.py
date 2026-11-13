@@ -6,6 +6,8 @@ location_precision se marca como "unconfirmed"/"region" y no se generan
 marcadores en el mapa.
 """
 
+from app.core.config import settings
+from app.core.supabase import get_supabase_client
 from app.schemas.sound import NaturalSound, SoundCategory
 
 CATEGORIES: list[SoundCategory] = [
@@ -149,11 +151,38 @@ SEED_SOUNDS: list[NaturalSound] = [
 ]
 
 
+def _fallback_allowed() -> bool:
+    return settings.app_env.lower() != "production"
+
+
+def _sound_from_row(row: dict) -> NaturalSound:
+    data = dict(row)
+    category = data.pop("sound_categories", None) or {}
+    data["category"] = category.get("slug", "other")
+    return NaturalSound.model_validate(data)
+
+
+def _database_client():
+    client = get_supabase_client()
+    if client is None and not _fallback_allowed():
+        raise RuntimeError("Supabase no está configurado en producción")
+    return client
+
+
 def list_categories() -> list[SoundCategory]:
-    return CATEGORIES
+    client = _database_client()
+    if client is None:
+        return CATEGORIES
+    try:
+        response = client.table("sound_categories").select("slug,name,description").order("name").execute()
+        return [SoundCategory.model_validate(row) for row in response.data or []]
+    except Exception:
+        if _fallback_allowed():
+            return CATEGORIES
+        raise
 
 
-def list_sounds(category: str | None = None, query: str | None = None, limit: int | None = None, offset: int = 0) -> list[NaturalSound]:
+def _seed_sounds(category: str | None = None, query: str | None = None, limit: int | None = None, offset: int = 0) -> list[NaturalSound]:
     items = SEED_SOUNDS
     if category:
         items = [s for s in items if s.category == category]
@@ -167,13 +196,71 @@ def list_sounds(category: str | None = None, query: str | None = None, limit: in
     return items
 
 
+def query_sounds(
+    category: str | None = None,
+    query: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> tuple[list[NaturalSound], int]:
+    """Consulta el catálogo en Supabase con fallback local solo en desarrollo."""
+    client = _database_client()
+    if client is None:
+        all_items = _seed_sounds(category=category, query=query)
+        items = all_items[offset:]
+        if limit is not None:
+            items = items[:limit]
+        return items, len(all_items)
+
+    try:
+        select_clause = "*,sound_categories!inner(slug)"
+        request = client.table("natural_sounds").select(select_clause, count="exact")
+        if category:
+            request = request.eq("sound_categories.slug", category)
+        if query:
+            pattern = f"%{query.strip()}%"
+            request = request.or_(f"name.ilike.{pattern},description.ilike.{pattern}")
+        request = request.order("name")
+        if limit is not None:
+            request = request.range(offset, offset + limit - 1)
+        elif offset:
+            request = request.range(offset, offset + 999)
+        response = request.execute()
+        items = [_sound_from_row(row) for row in response.data or []]
+        return items, response.count if response.count is not None else len(items)
+    except Exception:
+        if _fallback_allowed():
+            all_items = _seed_sounds(category=category, query=query)
+            items = all_items[offset:]
+            if limit is not None:
+                items = items[:limit]
+            return items, len(all_items)
+        raise
+
+
+def list_sounds(category: str | None = None, query: str | None = None, limit: int | None = None, offset: int = 0) -> list[NaturalSound]:
+    return query_sounds(category=category, query=query, limit=limit, offset=offset)[0]
+
+
 def get_sound(sound_id: str) -> NaturalSound | None:
-    for s in SEED_SOUNDS:
-        if s.id == sound_id:
-            return s
-    return None
+    client = _database_client()
+    if client is not None:
+        try:
+            response = (
+                client.table("natural_sounds")
+                .select("*,sound_categories!inner(slug)")
+                .eq("id", sound_id)
+                .limit(1)
+                .execute()
+            )
+            if response.data:
+                return _sound_from_row(response.data[0])
+            return None
+        except Exception:
+            if not _fallback_allowed():
+                raise
+    return next((sound for sound in SEED_SOUNDS if sound.id == sound_id), None)
 
 
 def geolocated_sounds() -> list[NaturalSound]:
     """Solo sonidos con coordenadas verificables."""
-    return [s for s in SEED_SOUNDS if s.latitude is not None and s.longitude is not None]
+    return [sound for sound in list_sounds() if sound.latitude is not None and sound.longitude is not None]

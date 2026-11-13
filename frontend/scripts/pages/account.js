@@ -1,54 +1,96 @@
-const API_BASE = window.EJ_API_BASE || "http://127.0.0.1:8000";
+import { apiJSON, clearSession, logoutSession, saveSession } from "../api/client.js";
 
-async function post(path, body) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
+const profileOutput = document.getElementById("profile");
+
+function recoverySessionFromUrl() {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const accessToken = params.get("access_token");
+  const refreshToken = params.get("refresh_token");
+  if (params.get("type") !== "recovery" || !accessToken) return;
+  saveSession({ access_token: accessToken, refresh_token: refreshToken });
+  document.getElementById("reset-password").hidden = false;
+  history.replaceState(null, "", window.location.pathname);
 }
+
+recoverySessionFromUrl();
 
 document.getElementById("signup").addEventListener("click", async () => {
   try {
-    const data = await post("/api/auth/signup", {
-      email: document.getElementById("su-email").value,
-      password: document.getElementById("su-pass").value,
+    const data = await apiJSON("/api/auth/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: document.getElementById("su-email").value,
+        password: document.getElementById("su-pass").value,
+      }),
     });
-    localStorage.setItem("ej-token", data.access_token);
-    localStorage.setItem("ej-user", data.user_id);
-    alert("Registrado");
-  } catch (e) {
-    alert("Error: " + e.message);
+    const activeSession = saveSession(data);
+    alert(activeSession ? "Registro completado y sesión iniciada" : (data.message || "Registro completado. Revisa tu email."));
+  } catch (error) {
+    alert(`Error: ${error.message}`);
   }
 });
 
 document.getElementById("login").addEventListener("click", async () => {
   try {
-    const data = await post("/api/auth/login", {
-      email: document.getElementById("li-email").value,
-      password: document.getElementById("li-pass").value,
+    const data = await apiJSON("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: document.getElementById("li-email").value,
+        password: document.getElementById("li-pass").value,
+      }),
     });
-    localStorage.setItem("ej-token", data.access_token);
-    localStorage.setItem("ej-user", data.user_id);
+    saveSession(data);
     alert("Sesión iniciada");
-  } catch (e) {
-    alert("Error: " + e.message);
+  } catch (error) {
+    alert(`Error: ${error.message}`);
+  }
+});
+
+document.getElementById("recover").addEventListener("click", async () => {
+  try {
+    const data = await apiJSON("/api/auth/recover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: document.getElementById("recovery-email").value }),
+    });
+    alert(data.message);
+  } catch (error) {
+    alert(`Error: ${error.message}`);
+  }
+});
+
+document.getElementById("update-password").addEventListener("click", async () => {
+  try {
+    const data = await apiJSON("/api/auth/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: document.getElementById("new-password").value }),
+    }, true);
+    document.getElementById("reset-password").hidden = true;
+    clearSession();
+    alert(`${data.message}. Inicia sesión nuevamente.`);
+  } catch (error) {
+    alert(`Error: ${error.message}`);
   }
 });
 
 document.getElementById("me").addEventListener("click", async () => {
-  const token = localStorage.getItem("ej-token");
-  if (!token) {
-    document.getElementById("profile").textContent = "No hay sesión";
-    return;
-  }
   try {
-    const res = await fetch(`${API_BASE}/api/auth/me?token=${encodeURIComponent(token)}`);
-    const data = await res.json();
-    document.getElementById("profile").textContent = JSON.stringify(data, null, 2);
-  } catch (e) {
-    document.getElementById("profile").textContent = "Error: " + e.message;
+    const data = await apiJSON("/api/auth/me", {}, true);
+    profileOutput.textContent = JSON.stringify(data, null, 2);
+  } catch (error) {
+    profileOutput.textContent = `Error: ${error.message}`;
+  }
+});
+
+document.getElementById("logout").addEventListener("click", async () => {
+  try {
+    await logoutSession();
+    profileOutput.textContent = "Sesión cerrada";
+  } catch (error) {
+    clearSession();
+    profileOutput.textContent = `Sesión local cerrada: ${error.message}`;
   }
 });

@@ -40,5 +40,5 @@ jobs:
           for f in $(find frontend -name '*.js'); do
             node --check "$f" || exit 1
           done
-      - name: Check HTML files exist
-        run: test -f frontend/index.html
+      - name: Validate frontend structure
+        run: node scripts/check_frontend.mjs
