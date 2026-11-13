@@ -6,9 +6,9 @@ Earth Jukebox es una plataforma web que conecta ciencia, naturaleza y música me
 
 ## Estado del proyecto
 
-Etapa actual: **Etapa 8 — Validación final completada** (prototipo funcional).
+Etapa actual: **estabilización técnica del prototipo 2.0**.
 
-Todas las etapas del plan inicial han sido ejecutadas. El proyecto está listo para configurar credenciales (Supabase) y desplegar.
+La base funcional existe, pero todavía no se considera lista para producción. Faltan endurecimiento de seguridad, integración completa del catálogo con Supabase, pruebas de navegador y validación del despliegue. El estado verificable y las prioridades se mantienen en `docs/development/project-status.md`.
 
 ## Stack tecnológico
 
@@ -57,14 +57,22 @@ pytest -q
 ## Variables de entorno
 Ver `.env.example`. Copiar a `.env` y rellenar:
 - Supabase: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
+- Frontend público para recuperación de cuenta: `FRONTEND_URL`.
 - Fuentes científicas: `NASA_POWER_BASE_URL`.
 - Fuentes de audio: `FREESOUND_API_KEY`, `XENO_CANTO_API_KEY` (opcional).
 
 ## Base de datos
-Aplicar `database/migrations/0001_initial_schema.sql` en Supabase.
+Aplicar `database/migrations/0001_initial_schema.sql` en Supabase y sembrar el catálogo desde `backend/`:
+
+```bash
+python scripts/seed_database.py
+```
+
+El script es idempotente: puede repetirse sin duplicar categorías, sonidos ni metadatos científicos.
 
 ## Documentación
 - `docs/development/project-status.md` — estado actual.
+- `docs/development/HANDOFF-EARTH-JUKEBOX-2.0.md` — cierre histórico de la iteración anterior; puede no reflejar el despliegue actual.
 - `docs/development/audit-report-stage0.md` — auditoría inicial.
 - `docs/testing/testing-report.md` — pruebas.
 - `docs/decisions/technical-decisions.md` — decisiones.

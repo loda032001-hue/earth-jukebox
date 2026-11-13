@@ -1,51 +1,78 @@
 """Composiciones guardadas (Supabase)."""
 
-from fastapi import APIRouter, HTTPException, Query
+from typing import Annotated
+from datetime import UTC, datetime
+from uuid import UUID
 
-from app.core.supabase import get_supabase_client, get_service_client
+from fastapi import APIRouter, Depends, HTTPException
+
+from app.core.auth import AuthContext, require_auth
+from app.schemas.user_data import CompositionCreate, CompositionUpdate
 
 router = APIRouter(prefix="/compositions", tags=["compositions"])
 
 
-def _user_id(token: str) -> str:
-    client = get_supabase_client()
-    if client is None:
-        raise HTTPException(status_code=503, detail="Supabase no configurado")
-    try:
-        user = client.auth.get_user(token)
-    except Exception as exc:
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
-    if not user or not user.user:
-        raise HTTPException(status_code=401, detail="Token inválido")
-    return user.user.id
-
-
 @router.get("")
-async def list_compositions(token: str = Query(...)) -> list[dict]:
-    uid = _user_id(token)
-    svc = get_service_client()
-    if svc is None:
-        raise HTTPException(status_code=503, detail="Supabase no configurado")
+async def list_compositions(auth: Annotated[AuthContext, Depends(require_auth)]) -> list[dict]:
     try:
-        res = svc.table("compositions").select("*").eq("user_id", uid).execute()
+        res = (
+            auth.client.table("compositions")
+            .select("*")
+            .eq("user_id", auth.user_id)
+            .order("updated_at", desc=True)
+            .execute()
+        )
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=502, detail="No se pudieron consultar las composiciones") from exc
     return res.data or []
 
 
 @router.post("")
-async def save_composition(payload: dict) -> dict:
-    token = payload.get("token")
-    name = payload.get("name", "Sin nombre")
-    data = payload.get("data", {})
-    if not token:
-        raise HTTPException(status_code=400, detail="token requerido")
-    uid = _user_id(token)
-    svc = get_service_client()
-    if svc is None:
-        raise HTTPException(status_code=503, detail="Supabase no configurado")
+async def save_composition(
+    payload: CompositionCreate,
+    auth: Annotated[AuthContext, Depends(require_auth)],
+) -> dict:
     try:
-        res = svc.table("compositions").insert({"user_id": uid, "name": name, "data": data}).execute()
+        res = auth.client.table("compositions").insert(
+            {"user_id": auth.user_id, "name": payload.name, "data": payload.data}
+        ).execute()
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=502, detail="No se pudo guardar la composición") from exc
     return {"ok": True, "data": res.data}
+
+
+@router.put("/{composition_id}")
+async def update_composition(
+    composition_id: UUID,
+    payload: CompositionUpdate,
+    auth: Annotated[AuthContext, Depends(require_auth)],
+) -> dict:
+    changes = payload.model_dump(exclude_unset=True, exclude_none=True)
+    if not changes:
+        raise HTTPException(status_code=400, detail="No hay cambios para guardar")
+    changes["updated_at"] = datetime.now(UTC).isoformat()
+    try:
+        res = (
+            auth.client.table("compositions")
+            .update(changes)
+            .eq("id", str(composition_id))
+            .eq("user_id", auth.user_id)
+            .execute()
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="No se pudo actualizar la composición") from exc
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Composición no encontrada")
+    return {"ok": True, "data": res.data}
+
+
+@router.delete("/{composition_id}")
+async def delete_composition(
+    composition_id: UUID,
+    auth: Annotated[AuthContext, Depends(require_auth)],
+) -> dict:
+    try:
+        auth.client.table("compositions").delete().eq("id", str(composition_id)).eq("user_id", auth.user_id).execute()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="No se pudo eliminar la composición") from exc
+    return {"ok": True}
