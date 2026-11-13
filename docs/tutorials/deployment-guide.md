@@ -7,6 +7,7 @@ Backend (en el proveedor o `.env` local):
 - `SUPABASE_ANON_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `CORS_ORIGINS` = URL del frontend desplegado (ej. `https://earth-jukebox.netlify.app`)
+- `CORS_ORIGIN_REGEX` = patrón restringido para los Deploy Previews del sitio Netlify.
 - `FRONTEND_URL` = URL pública del frontend, sin barra final.
 - `NASA_POWER_BASE_URL=https://power.larc.nasa.gov/api`
 
